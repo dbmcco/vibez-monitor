@@ -6,11 +6,18 @@
 # In July 2026 both the sync daemon and the nightly 4:30 run failed silently for
 # ~2 days with no alert. This script exists to catch that class of outage fast.
 #
+# In Aug 2026 the nightly run skipped again after a reboot: launchd loaded the
+# agent but never armed the 4:30 calendar interval, so the run silently missed
+# and the healthcheck only logged FAIL all day. This script now self-heals:
+# when it detects a missed nightly it kickstarts the daily-update job itself
+# (once per day, guarded so a broken nightly can't loop kickstarts).
+#
 # Checks:
 #   A)  sync.log freshness     — must have been written within SYNC_STALE_SECONDS.
 #   A2) sync not crash-looping — recent tail must be free of 401/traceback lines.
 #   B)  nightly ran today      — only enforced after NIGHTLY_BUFFER_HOUR (ET), to
 #                               avoid false alerts before the 4:30 job's window.
+#                               If missed, auto-kickstart the daily-update job.
 # On any failure: macOS notification + line in healthcheck.log + exit 1.
 set -uo pipefail
 
@@ -19,11 +26,15 @@ DAILY_LOG="/Users/braydon/Library/Logs/vibez-monitor/daily-update-stdout.log"
 HC_LOG="/Users/braydon/Library/Logs/vibez-monitor/healthcheck.log"
 SYNC_STALE_SECONDS=3600   # 60 min — the sync daemon writes every few minutes
 NIGHTLY_BUFFER_HOUR=6     # don't expect the 4:30 nightly until after 6 AM ET
+DAILY_LABEL="com.vibez-monitor.daily-update"
 
 mkdir -p "$(dirname "$HC_LOG")"
 
 now_s="$(date +%s)"
 stamp="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+et_today="$(TZ=America/New_York date +%Y-%m-%d)"
+# One-shot-per-day remediation marker so a broken nightly can't loop kickstarts.
+REMEDIATED_MARKER="/tmp/vibez-daily-remediated-$et_today"
 
 fail() {
   # Record the failure, notify the desktop user, and exit non-zero so launchd
@@ -58,7 +69,6 @@ fi
 # --- CHECK B: nightly ran today (only after the 6 AM ET buffer) -----------
 # `date +%H` is zero-padded; force base-10 so hours 08/09 aren't read as octal.
 et_hour="$(TZ=America/New_York date +%H)"
-et_today="$(TZ=America/New_York date +%Y-%m-%d)"
 nightly_status="n/a"
 if (( 10#$et_hour >= NIGHTLY_BUFFER_HOUR )); then
   [[ -f "$DAILY_LOG" ]] || fail "daily-update-stdout.log missing at $DAILY_LOG"
@@ -66,7 +76,26 @@ if (( 10#$et_hour >= NIGHTLY_BUFFER_HOUR )); then
   if grep "Starting daily Vibez update" "$DAILY_LOG" 2>/dev/null | grep -q "$et_today"; then
     nightly_status="ran"
   else
-    fail "daily-update did not run today ($et_today)"
+    # Self-heal: the 4:30 calendar trigger is flaky after reboots (Aug 2026
+    # outage — launchd loaded the agent post-reboot but never armed the
+    # calendar interval, so the run silently skipped). If we detect a missed
+    # nightly, the job isn't already running, and we haven't already
+    # kickstarted it today, trigger it now instead of just alerting.
+    daily_running=0
+    launchctl print "gui/$(id -u)/$DAILY_LABEL" 2>/dev/null | grep -q 'state = running' && daily_running=1
+    if [[ ! -f "$REMEDIATED_MARKER" ]] && (( daily_running == 0 )); then
+      launchctl kickstart -k "gui/$(id -u)/$DAILY_LABEL" 2>/dev/null || true
+      touch "$REMEDIATED_MARKER"
+      echo "$stamp healthcheck: REMEDIATED — nightly missed; kickstarted $DAILY_LABEL" >> "$HC_LOG"
+      if command -v osascript >/dev/null 2>&1; then
+        osascript -e 'display notification "nightly run missed — auto-kickstarted daily-update" with title "vibez-monitor healthcheck"' >/dev/null 2>&1 || true
+      fi
+      echo "healthcheck REMEDIATED: nightly missed; kickstarted $DAILY_LABEL"
+      # Don't fail — we took corrective action. The next healthcheck cycle
+      # confirms the run landed (a fresh 'Starting' line appears in the log).
+      exit 0
+    fi
+    fail "daily-update did not run today ($et_today) and self-heal unavailable (running or already attempted)"
   fi
 fi
 
