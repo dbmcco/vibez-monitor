@@ -8,6 +8,7 @@ const PRIMARY_LINKS = [
   { href: "/links", label: "Links" },
   { href: "/stats", label: "Stats" },
   { href: "/spaces", label: "Groups" },
+  { href: "/crashes", label: "Crashes" },
 ];
 
 export function Nav() {

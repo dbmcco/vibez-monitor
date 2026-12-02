@@ -55,6 +55,8 @@ Built for personal intelligence workflows, but structured so anyone can run it w
   - `Contribute` prioritization model
   - `Stats` trends, coverage, network views, and semantic arc clustering/drift checks
   - `Groups` monitor focused on Google Groups ingestion health with per-group drilldown
+  - `Crashes` list read off the monitor's own launchd logs: what crashed, how many times,
+    first and last seen, open or fixed (see [Crashes page](#crashes-page))
   - semantic boosts for Chat retrieval, Radar arc evidence, and Contribute opportunity density when pgvector is enabled
 
 ## Feature Highlights
@@ -375,6 +377,24 @@ For cloud sharing from local Beeper, load `com.vibez-monitor.push-railway.plist`
 `scripts/local_sync_to_railway.sh --push-only` every 15 minutes.
 
 See [launchd/README.md](launchd/README.md) for a complete setup command sequence.
+
+## Crashes page
+
+The `Crashes` page (`/crashes`) answers "what took the monitor down" from the monitor's
+own logs instead of from memory. It reads the launchd log directory:
+
+- `sync.log` — source crashes (`Beeper source crashed…`), sync-loop exceptions, room fetch failures
+- `dashboard-stderr.log` — dashboard process exits (no timestamps in this log; counted file-wide)
+- `healthcheck.log` — healthcheck FAIL lines, grouped by message shape
+
+Each row is a signature actually found in a log: occurrences inside the selected window,
+the root exception from the traceback, first/last seen, and state (`open` = seen in the last
+24h, `fixed` = not). Zero observed crashes renders as zero with the window and the log bytes
+it actually scanned — there are no placeholder rows.
+
+Set `VIBEZ_LOG_DIR` if the logs live somewhere other than `~/Library/Logs/vibez-monitor`.
+A hosted dashboard (Railway) has no access to those logs and says so rather than showing an
+empty panel: crash evidence lives with the launchd jobs on the machine running sync.
 
 ## Testing
 
