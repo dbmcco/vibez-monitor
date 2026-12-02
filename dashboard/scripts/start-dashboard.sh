@@ -50,6 +50,19 @@ if [ -z "$NODE_BIN" ]; then
   exit 1
 fi
 
+# 2026-08-09 → 2026-10-30: this script exec'd `node_modules/next/...` while
+# node_modules was empty (the checkout is a shared mount, the deps were never
+# installed there). Under launchd's KeepAlive that became 105,806 node crashes
+# in dashboard-stderr.log — 90 MB of `Cannot find module` — with nothing in the
+# log saying what to do. Fail once, in words, as a configuration error (78) so
+# `launchctl print` shows EX_CONFIG instead of a bare stack trace.
+NEXT_BIN="$DASHBOARD_DIR/node_modules/next/dist/bin/next"
+if [ ! -f "$NEXT_BIN" ]; then
+  echo "dashboard: next is not installed at $DASHBOARD_DIR/node_modules (missing $NEXT_BIN)." >&2
+  echo "dashboard: run 'cd $DASHBOARD_DIR && npm ci' once, then reload com.vibez-monitor.dashboard." >&2
+  exit 78
+fi
+
 BUILD_ID_FILE="$DASHBOARD_DIR/.next/BUILD_ID"
 BUILD_INPUTS=(
   "$DASHBOARD_DIR/src"
@@ -75,8 +88,8 @@ fi
 
 if [ "$needs_build" -eq 1 ]; then
   echo "Detected newer dashboard sources; rebuilding before start." >&2
-  "$NODE_BIN" "$DASHBOARD_DIR/node_modules/next/dist/bin/next" build
+  "$NODE_BIN" "$NEXT_BIN" build
 fi
 
 echo "Starting dashboard with $NODE_BIN ($("$NODE_BIN" -v))" >&2
-exec "$NODE_BIN" "$DASHBOARD_DIR/node_modules/next/dist/bin/next" start --port 3100 --hostname 0.0.0.0
+exec "$NODE_BIN" "$NEXT_BIN" start --port 3100 --hostname 0.0.0.0

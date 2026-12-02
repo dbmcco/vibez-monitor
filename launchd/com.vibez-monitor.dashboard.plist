@@ -19,6 +19,12 @@
     <key>KeepAlive</key>
     <true/>
 
+    <!-- A broken start (missing node_modules, bad build) must not restart in a
+         tight loop: from 2026-08-09 to 2026-10-30 the dashboard wrote 105,806
+         node crashes into dashboard-stderr.log. Bound the restart rate. -->
+    <key>ThrottleInterval</key>
+    <integer>120</integer>
+
     <key>StandardOutPath</key>
     <string>__LOG_DIR__/dashboard-stdout.log</string>
 

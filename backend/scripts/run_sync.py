@@ -15,6 +15,12 @@ from vibez.google_groups_sync import (
     sync_loop as google_groups_sync_loop,
 )
 from vibez.matrix_sync import sync_loop as matrix_sync_loop
+from vibez.source_restart import (
+    START_SECONDS,
+    is_fresh_crash,
+    restart_delay,
+    should_log_traceback,
+)
 
 
 def resolve_pgvector_index_url(config: Config) -> str:
@@ -147,12 +153,33 @@ async def main():
             logger.exception("Failed to index link batch into pgvector")
 
     async def run_source_with_restart(name: str, source_coro_factory):
+        streak = 0
         while True:
+            started = asyncio.get_running_loop().time()
             try:
                 await source_coro_factory()
             except Exception:
-                logger.exception("%s source crashed; restarting in 10s", name)
-                await asyncio.sleep(10)
+                uptime = asyncio.get_running_loop().time() - started
+                if is_fresh_crash(uptime):
+                    streak = 0
+                streak += 1
+                delay = restart_delay(streak)
+                if should_log_traceback(streak, uptime):
+                    logger.exception("%s source crashed; restarting in %ds", name, delay)
+                else:
+                    # Same failure repeating: one line per restart, not a traceback.
+                    logger.error(
+                        "%s source still crashing (%.0fs uptime, streak %d); restarting in %ds",
+                        name,
+                        uptime,
+                        streak,
+                        delay,
+                    )
+                await asyncio.sleep(delay)
+                continue
+            # A source that returns on its own is unexpected; pause before restarting.
+            streak = 0
+            await asyncio.sleep(START_SECONDS)
 
     tasks: list[asyncio.Task] = []
     if beeper_enabled:
