@@ -396,6 +396,10 @@ Set `VIBEZ_LOG_DIR` if the logs live somewhere other than `~/Library/Logs/vibez-
 A hosted dashboard (Railway) has no access to those logs and says so rather than showing an
 empty panel: crash evidence lives with the launchd jobs on the machine running sync.
 
+If `healthcheck.log` itself goes quiet for more than two of its 30-minute runs, the page says
+the watcher is down — on 2026-11-14 a hung notification wedged the healthcheck for 17 days,
+and a quiet crash list then means missing evidence, not recovery.
+
 ## Testing
 
 Backend:

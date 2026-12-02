@@ -168,8 +168,26 @@ ConnectionRefusedError: [Errno 61] Connection refused
     expect(report.sources[0]?.scanned).toBe(true);
   });
 
-  test("marks an unavailable log directory instead of pretending it read something", () => {
-    const report = analyzeCrashLogs([], {
+  test("flags a silent healthcheck log: a quiet row is missing evidence, not recovery", () => {
+    // The real 2026-11-14 → 2026-12-01 hang: the healthcheck never wrote again.
+    const report = analyzeCrashLogs(
+      [file("healthcheck.log", HEALTHCHECK_FAILS, { modifiedAt: "2026-11-15T04:52:19.000Z" })],
+      { now: NOW },
+    );
+    const coverage = report.sources.find((source) => source.name === "healthcheck.log");
+    expect(coverage?.expected_write_seconds).toBe(3600);
+    expect(coverage?.stale).toBe(true);
+  });
+
+  test("a healthcheck log written minutes ago is not stale", () => {
+    const report = analyzeCrashLogs(
+      [file("healthcheck.log", HEALTHCHECK_FAILS, { modifiedAt: "2026-12-01T19:30:00.000Z" })],
+      { now: NOW },
+    );
+    expect(report.sources.find((source) => source.name === "healthcheck.log")?.stale).toBe(false);
+  });
+
+  test("marks an unavailable log directory instead of pretending it read something", () => {    const report = analyzeCrashLogs([], {
       now: NOW,
       logDir: "/nowhere/vibez-monitor",
       logDirAvailable: false,

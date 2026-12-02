@@ -27,6 +27,8 @@ interface CrashSource {
   modified_at: string | null;
   covers_from: string | null;
   covers_to: string | null;
+  expected_write_seconds: number | null;
+  stale: boolean;
   note: string | null;
 }
 
@@ -57,6 +59,15 @@ function megabytes(bytes: number): string {
   if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${bytes} B`;
+}
+
+function ago(iso: string | null): string {
+  if (!iso) return "unknown";
+  const elapsed = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(elapsed) || elapsed < 0) return "unknown";
+  const hours = Math.floor(elapsed / 3_600_000);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 function StateBadge({ state }: { state: "open" | "fixed" }) {
@@ -149,6 +160,7 @@ export default function CrashesPage() {
   const crashes = (report?.crashes || []).filter((record) => record.kind === "crash");
   const monitorFailures = (report?.crashes || []).filter((record) => record.kind === "monitor");
   const scannedSources = (report?.sources || []).filter((source) => source.scanned);
+  const staleSources = (report?.sources || []).filter((source) => source.stale);
 
   return (
     <div className="newspaper-section atlas-newspaper fade-up space-y-5">
@@ -202,6 +214,20 @@ export default function CrashesPage() {
       {error ? (
         <div className="rounded-lg border border-rose-800/50 bg-rose-950/25 px-3 py-2 text-xs text-rose-200">
           Could not read the crash list: {error}
+        </div>
+      ) : null}
+
+      {staleSources.length > 0 ? (
+        <div className="rounded-lg border border-rose-800/50 bg-rose-950/25 px-3 py-2 text-xs text-rose-100">
+          <p className="font-semibold uppercase tracking-wider">Log silence</p>
+          {staleSources.map((source) => (
+            <p key={source.name} className="mt-1">
+              <span className="font-mono">{source.name}</span> has not been written since{" "}
+              {day(source.modified_at)} ({ago(source.modified_at)}; expected at least every{" "}
+              {Math.round((source.expected_write_seconds || 0) / 60)} min). Whatever writes it is not
+              running, so a quiet row below is missing evidence, not recovery.
+            </p>
+          ))}
         </div>
       ) : null}
 

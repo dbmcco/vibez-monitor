@@ -55,6 +55,10 @@ export interface CrashSourceCoverage {
   modified_at: string | null;
   covers_from: string | null;
   covers_to: string | null;
+  /** How often this log is expected to be written, when that is known. */
+  expected_write_seconds: number | null;
+  /** True when the log has gone quiet for longer than that expectation. */
+  stale: boolean;
   note: string | null;
 }
 
@@ -277,10 +281,17 @@ function coverageFrom(
   records: CrashRecord[],
   scanned: boolean,
   note: string | null,
+  nowEpoch: number,
 ): CrashSourceCoverage {
   const dated = records.filter((record) => record.source === file.name && record.dated);
   const from = dated.map((record) => record.first_seen).filter((v): v is string => Boolean(v)).sort()[0] ?? null;
   const to = dated.map((record) => record.last_seen).filter((v): v is string => Boolean(v)).sort().at(-1) ?? null;
+  const expected = EXPECTED_WRITE_SECONDS[file.name] ?? null;
+  const modifiedEpoch = file.modifiedAt === null ? null : Date.parse(file.modifiedAt);
+  const quietSeconds =
+    modifiedEpoch === null || !Number.isFinite(modifiedEpoch)
+      ? null
+      : Math.floor((nowEpoch - modifiedEpoch) / 1000);
   return {
     name: file.name,
     path: file.path,
@@ -291,9 +302,19 @@ function coverageFrom(
     modified_at: file.modifiedAt,
     covers_from: from,
     covers_to: to ?? trimmedStamp(file.modifiedAt),
+    expected_write_seconds: expected,
+    stale: expected !== null && quietSeconds !== null && quietSeconds > expected,
     note,
   };
 }
+
+/** How often each log should be written before its silence becomes a finding. */
+const EXPECTED_WRITE_SECONDS: Record<string, number> = {
+  // launchd runs the healthcheck every 1800s; two missed runs is silence.
+  // sync.log is deliberately absent: the daemon only writes when a message
+  // arrives, so a quiet hour there is normal traffic, not a dead monitor.
+  "healthcheck.log": 3600,
+};
 
 /**
  * Turn scanned monitor logs into the crash list. Pure: same inputs, same rows.
@@ -357,7 +378,7 @@ export function analyzeCrashLogs(
             : note,
         });
       }
-      coverage.push(coverageFrom(file, records, true, null));
+      coverage.push(coverageFrom(file, records, true, null, nowEpoch));
       continue;
     }
 
@@ -408,12 +429,12 @@ export function analyzeCrashLogs(
           note,
         });
       }
-      coverage.push(coverageFrom(file, records, true, null));
+      coverage.push(coverageFrom(file, records, true, null, nowEpoch));
       continue;
     }
 
     coverage.push(
-      coverageFrom(file, records, false, "not scanned (duplicate of sync.log, or not a crash source)"),
+      coverageFrom(file, records, false, "not scanned (duplicate of sync.log, or not a crash source)", nowEpoch),
     );
   }
 
