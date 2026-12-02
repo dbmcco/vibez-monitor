@@ -36,14 +36,37 @@ et_today="$(TZ=America/New_York date +%Y-%m-%d)"
 # One-shot-per-day remediation marker so a broken nightly can't loop kickstarts.
 REMEDIATED_MARKER="/tmp/vibez-daily-remediated-$et_today"
 
+# Desktop notification with a hard cap.
+#
+# 2026-11-14 23:52:19 → 2026-12-01: an unattended `osascript -e display
+# notification` never returned. Because this script waited on it, the run never
+# exited, launchd kept the job in `running`, and the healthcheck did not check
+# anything for 17 days — the watcher was down and nothing said so. A
+# notification is best effort: fire it, cap it at NOTIFY_TIMEOUT_SECONDS, and
+# carry on.
+NOTIFY_TIMEOUT_SECONDS=5
+notify() {
+  local msg="$1"
+  msg="${msg//\"/\'}"
+  command -v osascript >/dev/null 2>&1 || return 0
+  osascript -e "display notification \"$msg\" with title \"vibez-monitor healthcheck\"" >/dev/null 2>&1 &
+  local child=$!
+  local waited=0
+  while kill -0 "$child" 2>/dev/null && (( waited < NOTIFY_TIMEOUT_SECONDS )); do
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
+  kill -9 "$child" 2>/dev/null || true
+  wait "$child" 2>/dev/null || true
+  return 0
+}
+
 fail() {
   # Record the failure, notify the desktop user, and exit non-zero so launchd
   # also registers a failure (last exit code) on the healthcheck job itself.
   local msg="$1"
   echo "$stamp healthcheck: FAIL — $msg" >> "$HC_LOG"
-  if command -v osascript >/dev/null 2>&1; then
-    osascript -e "display notification \"$msg\" with title \"vibez-monitor healthcheck\"" >/dev/null 2>&1 || true
-  fi
+  notify "$msg"
   echo "healthcheck FAIL: $msg" >&2
   exit 1
 }
@@ -87,9 +110,7 @@ if (( 10#$et_hour >= NIGHTLY_BUFFER_HOUR )); then
       launchctl kickstart -k "gui/$(id -u)/$DAILY_LABEL" 2>/dev/null || true
       touch "$REMEDIATED_MARKER"
       echo "$stamp healthcheck: REMEDIATED — nightly missed; kickstarted $DAILY_LABEL" >> "$HC_LOG"
-      if command -v osascript >/dev/null 2>&1; then
-        osascript -e 'display notification "nightly run missed — auto-kickstarted daily-update" with title "vibez-monitor healthcheck"' >/dev/null 2>&1 || true
-      fi
+      notify 'nightly run missed — auto-kickstarted daily-update'
       echo "healthcheck REMEDIATED: nightly missed; kickstarted $DAILY_LABEL"
       # Don't fail — we took corrective action. The next healthcheck cycle
       # confirms the run landed (a fresh 'Starting' line appears in the log).
