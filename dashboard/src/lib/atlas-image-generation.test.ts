@@ -6,7 +6,12 @@ const upsertAtlasAssetMock = vi.fn();
 const writeAtlasGeneratedAssetMock = vi.fn();
 const generateImageMock = vi.fn();
 const TEST_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGklEQVR42mP8z8DwnwEJMDIwMDAwAgA0xgQEVS4tWQAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVR4nGM4IRf1H4QZYAwATywI/UCxqVcAAAAASUVORK5CYII=",
+  "base64",
+);
+// A representative provider image: 96x64, three channels, a valid IDAT.
+const TEST_PHOTO_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAwUlEQVR4nO3ZwQ3CUBDE0BTxi6VYF8MdiVwQmhyelAosj9mE67zynO8QLnTOrSIABVC/rIRBARSD+t9PjYkFUAzKxFodtBoUQDEoE0uDeuZ3BZEOoBiUiaVBzXss0gEUgzKx5t1xKAZQDMrEmgfIy2oAxaBMLA1qHmORDqAYlIk1j45DMYBiUCbWQx7/rAZQDMrE0qDmPRbpAIpBmVjz7jgUAygGZWLNA+RlNYBiUCaWBjWPsUgHUAzKxJpH5+NQfAP7lMHwrR9PPQAAAABJRU5ErkJggg==",
   "base64",
 );
 
@@ -136,6 +141,26 @@ describe("Atlas article image generation", () => {
       status: "ready",
       url: expect.stringMatching(/^\/api\/atlas\/image\/2026-05-19\/daily\/skill-bloat-\d{14}\.webp$/),
     });
+  });
+
+  test("a representative provider image converts and attaches as ready", async () => {
+    upsertAtlasAssetMock.mockResolvedValue({ asset_key: "unused" });
+    writeAtlasGeneratedAssetMock.mockReturnValue("/tmp/skill-bloat.png");
+    const runner = vi.fn().mockResolvedValue({
+      data: TEST_PHOTO_PNG,
+      contentType: "image/png",
+      provider: "test-runner",
+      model: "test-model",
+    });
+
+    const { attachGeneratedArticleImages } = await import("./atlas-image-generation");
+    await attachGeneratedArticleImages({
+      report: sampleReport(),
+      windowHours: 48,
+      publishJobId: "job-photo",
+    }, runner);
+
+    expect(upsertAtlasAssetMock).toHaveBeenCalledWith(expect.objectContaining({ status: "ready" }));
   });
 
   test("uses the routed model image generator when no command is configured", async () => {

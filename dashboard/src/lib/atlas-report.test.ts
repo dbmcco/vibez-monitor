@@ -486,7 +486,7 @@ describe("atlas editorial report", () => {
       evidence: [],
     };
     const generator = vi
-      .fn()
+      .fn<NonNullable<Parameters<typeof generateAtlasEditorialReport>[1]>>()
       .mockResolvedValueOnce({ parsed: shell })
       .mockResolvedValueOnce({ parsed: completeArticle("Evaluation becomes the work", "lead") })
       .mockResolvedValueOnce({ parsed: completeArticle("Tooling gaps are product gaps", "secondary", "vibez:message:m2") })
@@ -530,7 +530,7 @@ describe("atlas editorial report", () => {
       evidence: [],
     };
     const generator = vi
-      .fn()
+      .fn<NonNullable<Parameters<typeof generateAtlasEditorialReport>[1]>>()
       .mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"))
       .mockResolvedValueOnce({ parsed: shell })
       .mockResolvedValueOnce({ parsed: completeArticle("Evaluation becomes the work", "lead") })
@@ -563,7 +563,7 @@ describe("atlas editorial report", () => {
       evidence: [],
     };
     const generator = vi
-      .fn()
+      .fn<NonNullable<Parameters<typeof generateAtlasEditorialReport>[1]>>()
       .mockResolvedValueOnce({ parsed: baseReport })
       .mockResolvedValueOnce({
         parsed: {
@@ -587,7 +587,7 @@ describe("atlas editorial report", () => {
     const report = await generateAtlasEditorialReport(sampleAtlas(), generator);
 
     expect(generator).toHaveBeenCalledTimes(7);
-    expect(generator.mock.calls[1][0].messages.map((message) => message.content).join("\n")).toContain(
+    expect((generator.mock.calls[1][0].messages ?? []).map((message) => message.content).join("\n")).toContain(
       "Repair this issue shell",
     );
     expect(report.main_topic.paragraphs).toHaveLength(5);
@@ -620,7 +620,7 @@ describe("atlas editorial report", () => {
       evidence: [],
     };
     const generator = vi
-      .fn()
+      .fn<NonNullable<Parameters<typeof generateAtlasEditorialReport>[1]>>()
       .mockResolvedValueOnce({ parsed: baseReport })
       .mockResolvedValueOnce({ parsed: completeArticle("Evaluation becomes the work", "lead") })
       .mockResolvedValueOnce({ parsed: completeArticle("Tooling gaps are product gaps", "secondary", "vibez:message:m2") })
@@ -631,7 +631,7 @@ describe("atlas editorial report", () => {
     const report = await generateAtlasEditorialReport(sampleAtlas(), generator);
 
     expect(generator).toHaveBeenCalledTimes(6);
-    expect(generator.mock.calls[1][0].messages.map((message) => message.content).join("\n")).toContain(
+    expect((generator.mock.calls[1][0].messages ?? []).map((message) => message.content).join("\n")).toContain(
       "Write one complete article",
     );
     expect(report.articles).toHaveLength(5);
@@ -664,7 +664,7 @@ describe("atlas editorial report", () => {
       evidence: [],
     };
     const generator = vi
-      .fn()
+      .fn<NonNullable<Parameters<typeof generateAtlasEditorialReport>[1]>>()
       .mockResolvedValue({ parsed: baseReport });
 
     await expect(generateAtlasEditorialReport(sampleAtlas(), generator)).rejects.toThrow(

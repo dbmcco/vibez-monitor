@@ -18,6 +18,7 @@ vi.mock("./semantic", () => ({
 
 const article: AtlasEditorialArticle = {
   role: "lead",
+  section: "Deeper dive",
   title: "Evaluation becomes the work",
   slug: "evaluation-becomes-the-work",
   dek: "The room is moving from demos to proof.",
