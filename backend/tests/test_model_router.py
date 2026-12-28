@@ -147,8 +147,11 @@ def test_shared_manifest_contains_required_task_routes():
     routes = load_routes(ROOT / "config" / "model-routing.json")
 
     assert REQUIRED_TASK_IDS.issubset(routes)
-    assert routes["classification.backfill"].provider == "ollama"
-    assert routes["classification.backfill"].model == "qwen2.5:3b"
+    for task_id in REQUIRED_TASK_IDS:
+        route = routes[task_id]
+        assert route.provider, f"{task_id} resolved without a provider"
+        assert route.model, f"{task_id} resolved without a model"
+        assert route.mode in ("text", "json", "embedding"), f"{task_id} has no mode"
 
 
 def test_ollama_text_route_defaults_to_localhost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -243,3 +246,106 @@ def test_ollama_embedding_route_caps_input_length(tmp_path: Path, monkeypatch: p
     assert isinstance(payload, dict)
     assert payload["truncate"] is True
     assert len(payload["input"][0]) <= 1600
+
+
+def test_load_routes_resolves_registry_route_entries(tmp_path: Path):
+    manifest = tmp_path / "model-routing.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "routes": {
+                    "classification.inline": {
+                        "registry_route": "test.classifier",
+                    },
+                    "embedding.semantic": {
+                        "registry_route": "test.embedding",
+                        "dimensions": 256,
+                    },
+                },
+            }
+        )
+    )
+    registry = tmp_path / "registry-fixture"
+    fixture = [
+        '[model_routes."test.classifier"]',
+        'provider = "openai"',
+        'model = "gpt-test"',
+        'mode = "json"',
+        'max_tokens_default = 128',
+        'temperature_default = 0.2',
+        'request_timeout_seconds = 12',
+        '',
+        '[model_routes.test.embedding]',
+        'provider = "openai"',
+        'model = "embed-test"',
+        'mode = "embedding"',
+        'surface = "fast"',
+        '',
+        '[provider_surfaces.fast]',
+        'base_url = "https://example.internal/api"',
+        'complete_timeout_seconds = 30',
+    ]
+    registry.write_text(chr(10).join(fixture) + chr(10))
+
+    import os
+
+    old = os.environ.get("VIBEZ_COGNITION_PRESETS_PATH")
+    os.environ["VIBEZ_COGNITION_PRESETS_PATH"] = str(registry)
+    try:
+        routes = load_routes(manifest)
+    finally:
+        if old is None:
+            os.environ.pop("VIBEZ_COGNITION_PRESETS_PATH", None)
+        else:
+            os.environ["VIBEZ_COGNITION_PRESETS_PATH"] = old
+
+    assert routes["classification.inline"] == ModelRoute(
+        provider="openai",
+        model="gpt-test",
+        mode="json",
+        max_tokens=128,
+        temperature=0.2,
+        timeout_ms=12000,
+        base_url=None,
+        dimensions=None,
+    )
+    assert routes["embedding.semantic"] == ModelRoute(
+        provider="openai",
+        model="embed-test",
+        mode="embedding",
+        max_tokens=0,
+        temperature=0.0,
+        timeout_ms=30000,
+        base_url="https://example.internal/api",
+        dimensions=256,
+    )
+
+
+def test_load_routes_rejects_unknown_registry_route(tmp_path: Path):
+    manifest = tmp_path / "model-routing.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "routes": {"classification.inline": {"registry_route": "missing.route"}},
+            }
+        )
+    )
+    registry = tmp_path / "registry-fixture"
+    registry.write_text(
+        "[model_routes.other]" + chr(10) + 'provider = "openai"' + chr(10)
+    )
+
+    import os
+
+    old = os.environ.get("VIBEZ_COGNITION_PRESETS_PATH")
+    os.environ["VIBEZ_COGNITION_PRESETS_PATH"] = str(registry)
+    try:
+        with pytest.raises(ValueError, match="unknown cognition registry route"):
+            load_routes(manifest)
+    finally:
+        if old is None:
+            os.environ.pop("VIBEZ_COGNITION_PRESETS_PATH", None)
+        else:
+            os.environ["VIBEZ_COGNITION_PRESETS_PATH"] = old

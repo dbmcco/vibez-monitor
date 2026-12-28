@@ -16,6 +16,7 @@ PROVIDER_CREDENTIAL_ENVS = {
     "openrouter": ("VIBEZ_OPENROUTER_API_KEY", "OPENROUTER_API_KEY"),
 }
 DEFAULT_OLLAMA_EMBEDDING_INPUT_MAX_CHARS = 1600
+COGNITION_REGISTRY_FILENAME = "cognition-presets.toml"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,82 @@ def _resolve_manifest_path(manifest_path: Path | str | None = None) -> Path:
     return Path(__file__).resolve().parents[2] / path
 
 
+def default_cognition_registry_path() -> Path:
+    raw = (
+        os.environ.get("VIBEZ_COGNITION_PRESETS_PATH")
+        or os.environ.get("PAIA_COGNITION_PRESETS_PATH")
+        or ""
+    )
+    if raw:
+        return Path(raw)
+    return Path("config") / COGNITION_REGISTRY_FILENAME
+
+
+def _resolve_repo_file_path(path: Path) -> Path:
+    if path.is_absolute():
+        return path
+    cwd_path = Path.cwd() / path
+    if cwd_path.exists():
+        return cwd_path
+    return Path(__file__).resolve().parents[2] / path
+
+
+def _registry_table(tables: Any, dotted: str) -> Any:
+    """Find a registry table whether the TOML name was quoted, flat or nested."""
+    if not isinstance(tables, dict):
+        return None
+    direct = tables.get(dotted)
+    if isinstance(direct, dict):
+        return direct
+    head, _, rest = dotted.partition(".")
+    if not rest:
+        return None
+    head_table = tables.get(head)
+    if not isinstance(head_table, dict):
+        return None
+    if rest in head_table and isinstance(head_table[rest], dict):
+        return head_table[rest]
+    return _registry_table(head_table, rest)
+
+
+def load_cognition_registry(registry_path: Path | str | None = None) -> dict:
+    import tomllib
+
+    resolved = _resolve_repo_file_path(
+        Path(registry_path) if registry_path is not None else default_cognition_registry_path()
+    )
+    with resolved.open("rb") as handle:
+        return tomllib.load(handle)
+
+
+def _resolve_registry_route(registry: dict, registry_route: str) -> dict:
+    route = _registry_table(registry, f"model_routes.{registry_route}")
+    if not isinstance(route, dict):
+        raise ValueError(f"unknown cognition registry route: {registry_route}")
+    surface_name = route.get("surface")
+    surface = (
+        _registry_table(registry, f"provider_surfaces.{surface_name}")
+        if surface_name
+        else None
+    )
+    timeout_seconds = route.get("request_timeout_seconds")
+    if timeout_seconds is None and isinstance(surface, dict):
+        timeout_seconds = surface.get(
+            "complete_timeout_seconds", surface.get("continue_timeout_seconds")
+        )
+    resolved: dict[str, Any] = {
+        "provider": route.get("provider"),
+        "model": route.get("model"),
+        "mode": route.get("mode"),
+        "max_tokens": route.get("max_tokens_default"),
+        "temperature": route.get("temperature_default"),
+        "base_url": surface.get("base_url") if isinstance(surface, dict) else None,
+    }
+    if timeout_seconds is not None:
+        resolved["timeout_ms"] = int(float(timeout_seconds) * 1000)
+    return {key: value for key, value in resolved.items() if value is not None}
+
+
 def load_routes(manifest_path: Path | str | None = None) -> dict[str, ModelRoute]:
     path = _resolve_manifest_path(manifest_path)
     payload = json.loads(path.read_text())
@@ -53,25 +130,38 @@ def load_routes(manifest_path: Path | str | None = None) -> dict[str, ModelRoute
     if not isinstance(routes_raw, dict):
         raise ValueError("model routing manifest must include a routes object")
 
+    registry: dict | None = None
     routes: dict[str, ModelRoute] = {}
     for task_id, raw_route in routes_raw.items():
         if not isinstance(raw_route, dict):
             raise ValueError(f"route {task_id} must be an object")
+        entry = dict(raw_route)
+        registry_route = entry.pop("registry_route", None)
+        if registry_route is not None:
+            if registry is None:
+                registry = load_cognition_registry()
+            entry = {**_resolve_registry_route(registry, str(registry_route)), **entry}
+        for field in ("provider", "model", "mode"):
+            if entry.get(field) in (None, ""):
+                raise ValueError(f"incomplete model route: {task_id} (missing {field})")
+        max_tokens = entry.get("max_tokens")
+        temperature = entry.get("temperature")
+        timeout_ms = entry.get("timeout_ms")
         routes[task_id] = ModelRoute(
-            provider=str(raw_route["provider"]),
-            model=str(raw_route["model"]),
-            mode=str(raw_route["mode"]),
-            max_tokens=int(raw_route["max_tokens"]),
-            temperature=float(raw_route["temperature"]),
-            timeout_ms=int(raw_route["timeout_ms"]),
+            provider=str(entry["provider"]),
+            model=str(entry["model"]),
+            mode=str(entry["mode"]),
+            max_tokens=int(max_tokens) if max_tokens is not None else 0,
+            temperature=float(temperature) if temperature is not None else 0.0,
+            timeout_ms=int(timeout_ms) if timeout_ms is not None else 60_000,
             base_url=(
-                str(raw_route["base_url"])
-                if raw_route.get("base_url") is not None
+                str(entry["base_url"])
+                if entry.get("base_url") is not None
                 else None
             ),
             dimensions=(
-                int(raw_route["dimensions"])
-                if raw_route.get("dimensions") is not None
+                int(entry["dimensions"])
+                if entry.get("dimensions") is not None
                 else None
             ),
         )
