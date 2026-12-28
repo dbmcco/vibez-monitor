@@ -28,17 +28,6 @@ def test_railway_start_is_serving_only():
     assert "run_synthesis.py" not in script
 
 
-def test_local_sync_script_does_not_trigger_remote_analysis():
-    script = (ROOT / "scripts" / "local_sync_to_railway.sh").read_text()
-
-    assert "--skip-remote-refresh" not in script
-    assert "RUN_REMOTE_REFRESH" not in script
-    assert "railway ssh" not in script
-    assert "VIBEZ_SYNC_ONCE_CLASSIFY=false" in script
-    assert "push_remote.py \\\n  --capture-only" in script
-    assert "Local -> Railway sync complete." in script
-
-
 def test_sync_scripts_pass_pgvector_url_to_indexers():
     continuous_sync = (ROOT / "backend" / "scripts" / "run_sync.py").read_text()
     one_shot_sync = (ROOT / "backend" / "scripts" / "run_sync_once.py").read_text()
@@ -50,7 +39,7 @@ def test_sync_scripts_pass_pgvector_url_to_indexers():
     assert "index_links(\n            pg_url," in pgvector_index
 
 
-def test_local_sync_defaults_to_railway_owned_analysis():
+def test_local_sync_leaves_analysis_to_separate_legs():
     config_source = (ROOT / "backend" / "vibez" / "config.py").read_text()
     continuous_sync = (ROOT / "backend" / "scripts" / "run_sync.py").read_text()
     one_shot_sync = (ROOT / "backend" / "scripts" / "run_sync_once.py").read_text()
@@ -59,13 +48,6 @@ def test_local_sync_defaults_to_railway_owned_analysis():
     assert '"VIBEZ_CLASSIFY_ON_SYNC", "false"' in config_source
     assert "if config.classify_on_sync:" in continuous_sync
     assert 'env_enabled("VIBEZ_SYNC_ONCE_CLASSIFY")' in one_shot_sync
-
-
-def test_push_railway_launchd_template_uses_supported_command():
-    template = (ROOT / "launchd" / "com.vibez-monitor.push-railway.plist").read_text()
-
-    assert "--skip-remote-refresh" not in template
-    assert "./scripts/local_sync_to_railway.sh --push-only" in template
 
 
 def test_classify_missing_launchd_template_uses_shared_backfill_route():

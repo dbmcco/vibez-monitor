@@ -213,26 +213,20 @@ Where pgvector materially improves output:
 - Contribute: improved opportunity density around semantically related contribution patterns.
 - Stats: semantic coverage/orphan monitoring and arc trend diagnostics.
 
-## Railway Deployment (Dashboard + Volume)
+## Railway deployment - retired 28 December 2026
 
-Supported topology: a **single `dashboard` service** backed by a **Railway Volume** for SQLite.
+The public vibez site was retired on 28 December 2026 with his approval
+(plan: docs/retire-website-plan.md; his word: keep the databases updating locally).
+The Railway dashboard service, its public URL, the replica volume, the Railway
+Postgres and two detached volumes were deleted from project vibez1. The local
+pipeline is unchanged: the continuous sync keeps the local Postgres current, and
+the daily report card lands on the Workbench (scripts/workbench_daily_report.py).
 
-SQLite is a single-file database. It cannot be shared across multiple Railway containers, and this app now treats Railway as a serving replica only. All background sync and analysis run locally, then `scripts/local_sync_to_railway.sh` pushes the resulting raw and derived state into the Railway-hosted dashboard. See [Local -> Railway Sync](#local---railway-sync-beeper--google-groups) below.
+Nothing was lost: the site was a serving replica of the local database. The deploy
+recipe below stands it back up in an afternoon if he ever wants the public site
+again - re-add a Railway service, set the service env vars, and run the deploy helper.
 
-What runs on Railway:
-
-- `dashboard` web service — serves the Next.js UI + API routes.
-- A Railway Volume mounted at `/data` — stores `vibez.db`.
-- (Optional) Railway Postgres for pgvector embeddings.
-- No background inference loops.
-
-What runs locally:
-
-- `run_sync.py` / `run_sync_once.py` — ingests from Beeper Desktop and/or Google Groups.
-- `refresh_message_links.py` / `enrich_link_authors.py` — maintains local link metadata.
-- `run_wisdom.py` — extracts and updates local wisdom tables.
-- `run_synthesis.py` — generates local briefing artifacts.
-- `local_sync_to_railway.sh` — pushes local data to Railway.
+The recipe as it stood at retirement:
 
 Key env vars for the Railway dashboard service:
 
@@ -264,6 +258,7 @@ Useful options:
 - `--services dashboard` (default) to target the dashboard service.
 - `--app-url https://your-domain` to run post-deploy health check.
 
+
 ## Optional: Google Groups Ingestion
 
 Use this when you want a Google Group (for example `made-of-meat`) to feed the same Chat/Briefing/Stats pipeline.
@@ -290,72 +285,15 @@ Notes:
 - `run_sync.py` now supports multi-source ingestion; it can run Beeper + Google Groups together.
 - On first run, the sync bootstraps recent posts from the last `GOOGLE_GROUPS_BOOTSTRAP_DAYS` days (capped by `GOOGLE_GROUPS_BOOTSTRAP_MAX_UIDS`) and then continues incrementally by UID cursor.
 
-## Local -> Railway Sync (Beeper + Google Groups)
+## Local -> Railway sync - retired 28 December 2026
 
-Use this when Railway is your shared/public app, but Beeper API access is local-only on your machine.
+The sync step went with the site: scripts/local_sync_to_railway.sh,
+scripts/daily_update_to_railway.sh, backend/scripts/push_remote.py and their
+launchd wiring (com.vibez-monitor.push-railway, com.vibez-monitor.daily-update)
+were removed. The local ingest legs they shared (run_sync_once, the one-shot
+Beeper + Google Groups sync) live on in the continuous sync daemon.
 
-Required local `.env`:
-
-```bash
-VIBEZ_REMOTE_URL=https://dashboard-production-8686.up.railway.app
-VIBEZ_ACCESS_CODE=your-access-code
-VIBEZ_CAPTURE_API_KEY=your-capture-key
-VIBEZ_PUSH_API_KEY=your-ingest-key
-VIBEZ_CAPTURE_SPOOL_DIR=.vibez-spool/beeper
-VIBEZ_ALLOWED_GROUPS=Show and Tell,The vibez (code code code),Off-topic,Agentic Weather Report,Intros <—- start here,Personal Agents 🦞🦀🛫😱,futures and scenarios AGI,Security,#ai-oss,Marketing and Content AGI,Personal workflows,Applied Business AGI,Presentation AGI,decentralized agi,audio intelligence,made-of-meat
-```
-
-Required Railway env (dashboard service):
-
-```bash
-VIBEZ_CAPTURE_API_KEY=your-capture-key
-VIBEZ_PUSH_API_KEY=your-ingest-key
-VIBEZ_ALLOWED_GROUPS=Show and Tell,The vibez (code code code),Off-topic,Agentic Weather Report,Intros <—- start here,Personal Agents 🦞🦀🛫😱,futures and scenarios AGI,Security,#ai-oss,Marketing and Content AGI,Personal workflows,Applied Business AGI,Presentation AGI,decentralized agi,audio intelligence,made-of-meat
-VIBEZ_PGVECTOR_URL=$DATABASE_URL
-VIBEZ_PGVECTOR_LINK_TABLE=vibez_link_embeddings
-```
-
-Optional local env for mirroring embeddings into Railway pgvector:
-
-```bash
-VIBEZ_REMOTE_PGVECTOR_URL=postgresql://user:pass@railway-host:5432/railway
-VIBEZ_REMOTE_PGVECTOR_TABLE=vibez_message_embeddings
-VIBEZ_REMOTE_PGVECTOR_LINK_TABLE=vibez_link_embeddings
-VIBEZ_REMOTE_PGVECTOR_DIM=256
-```
-
-Run a normal push (new data, last 2 days):
-
-```bash
-./scripts/local_sync_to_railway.sh
-```
-
-Run a one-time historical backfill (about 1 year) then push:
-
-```bash
-./scripts/local_sync_to_railway.sh --backfill-year
-```
-
-Run a lightweight push-only sync when your local daemon is already ingesting:
-
-```bash
-./scripts/local_sync_to_railway.sh --push-only
-```
-
-What this does:
-
-- Runs local one-shot sync (Beeper + Google Groups).
-- Writes raw Beeper events to an append-only local spool before any network push.
-- Pushes only raw/mechanical Beeper capture batches to Railway `/api/ingest/beeper/batch`.
-- Marks a spool batch delivered only after Railway acknowledges persistence.
-- Leaves undelivered spool files in place when Railway is offline.
-- Disables local classification, local Atlas generation, and local pgvector indexing for this path.
-- Leaves Railway responsible for links, stats, embeddings, classification, Atlas editions, and other enrichment.
-- Applies `VIBEZ_ALLOWED_GROUPS` to both Beeper room titles and Google Group keys, so you can publish only the approved AGI rooms plus `made-of-meat`.
-
-`--push-only` skips the local ingest step and only drains the existing local Beeper capture rows through the spool.
-Use that mode for frequent background freshness when `run_sync.py` is already running continuously.
-Keep links, wisdom, synthesis, embeddings, classification, and backlog repair jobs on Railway so the Mac remains a capture adapter.
+If the public site is ever stood back up, the recipe returns from git history.
 
 ## Profile Personalization
 
@@ -377,8 +315,6 @@ Replace placeholders before loading:
 - `__VIBEZ_ROOT__`
 - `__LOG_DIR__`
 
-For cloud sharing from local Beeper, load `com.vibez-monitor.push-railway.plist` to run
-`scripts/local_sync_to_railway.sh --push-only` every 15 minutes.
 
 See [launchd/README.md](launchd/README.md) for a complete setup command sequence.
 

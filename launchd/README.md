@@ -1,60 +1,17 @@
 # launchd Templates
 
-These plist files are templates for macOS `launchd`.
+These plist files are templates for macOS `launchd`. Render the placeholders (`__VIBEZ_ROOT__`, `__LOG_DIR__`, `__PYTHON_BIN__`) to real absolute paths before loading; `reload.sh` shows the canonical load sequence for the installed set.
 
-Before loading them, replace placeholders:
+## The installed set
 
-- `__VIBEZ_ROOT__` -> absolute path to your repo checkout
-- `__LOG_DIR__` -> absolute path to your log directory (for example `~/Library/Logs/vibez-monitor`)
+- `com.vibez-monitor.sync` — the continuous local ingest (Beeper + Google Groups into the local Postgres).
+- `com.vibez-monitor.synthesis` — the daily briefing legs.
+- `com.vibez-monitor.dashboard` — the local dashboard on :3100.
+- `com.vibez-monitor.healthcheck` — the watcher: sync freshness, sync crash-loop signatures, and the daily report check.
+- `com.vibez-monitor.workbench-report` — the daily report card, 05:10 ET: reads the local vibez Postgres and publishes the day's card to the Workbench (Folio, tenant reports). A successful publish writes a "Kept in Folio" line to `workbench-report-stdout.log`; the healthcheck checks for it after 7 AM ET.
 
-Example setup:
+`classify-missing` and `enrich-link-authors` templates exist but are not part of the canonical load set.
 
-```bash
-cd /path/to/vibez-monitor
-mkdir -p ~/Library/Logs/vibez-monitor
+## Retired 28 December 2026
 
-for f in launchd/*.plist; do
-  # When the nightly runs from a worktree but credentials live in the main
-  # checkout (or a specific venv python is required), export these before
-  # rendering — they are substituted into the daily-update template:
-  #   export VIBEZ_ENV_FILE=/Users/you/projects/vibez-monitor/.env
-  #   export PYTHON_BIN=/Users/you/projects/vibez-monitor/backend/.venv/bin/python
-  sed \
-    -e "s|__VIBEZ_ROOT__|$(pwd)|g" \
-    -e "s|__LOG_DIR__|$HOME/Library/Logs/vibez-monitor|g" \
-    -e "s|__VIBEZ_ENV_FILE__|${VIBEZ_ENV_FILE:-}|g" \
-    -e "s|__PYTHON_BIN__|${PYTHON_BIN:-}|g" \
-    "$f" > "$HOME/Library/LaunchAgents/$(basename "$f")"
-done
-
-# Use the modern bootout/bootstrap API. The legacy unload/load pair can leave
-# StartCalendarInterval timers registered-but-unarmed (runs stays 0), which
-# silently skipped the 4:30 daily-update run in July 2026.
-DOMAIN="gui/$(id -u)"
-for plist in ~/Library/LaunchAgents/com.vibez-monitor.{sync,synthesis,dashboard,classify-missing,enrich-link-authors,push-railway,daily-update}.plist; do
-  [[ -f "$plist" ]] || continue
-  launchctl bootout "$DOMAIN/$(basename "${plist%.plist}")" 2>/dev/null || true
-done
-for plist in ~/Library/LaunchAgents/com.vibez-monitor.{sync,synthesis,dashboard,enrich-link-authors,push-railway,daily-update}.plist; do
-  [[ -f "$plist" ]] || continue
-  launchctl bootstrap "$DOMAIN" "$plist"
-done
-```
-
-The `com.vibez-monitor.daily-update.plist` template is the canonical daily public-site refresh:
-
-- It runs every day at 4:30 AM in `America/New_York`
-- It calls `./scripts/daily_update_to_railway.sh`
-- The script uses a lock directory so overlapping runs do not duplicate ingest/push work
-- It runs one local sync pass, pushes the configured lookback window to Railway, then asks Railway to run enrichment, embeddings, Atlas article generation, channel reports, article image jobs, and publish when `VIBEZ_DAILY_REFRESH_ATLAS` is not `0`
-- The Railway enrichment command prints the publish job id, edition date/window, publication timestamp, and per-stage summary; treat that as the nightly health record, not Railway crash-notification email volume
-- Set `VIBEZ_ENV_FILE` in the LaunchAgent environment when credentials live outside the checkout being scheduled
-
-The `com.vibez-monitor.push-railway.plist` template is intended for lightweight cloud freshness:
-
-- It runs every 15 minutes via `StartInterval=900`
-- It calls `./scripts/local_sync_to_railway.sh --push-only`
-- It assumes `com.vibez-monitor.sync` is already keeping the local Postgres database current
-
-Local classification and embedding are disabled by default. Railway enrichment owns classifications,
-message embeddings, and link embeddings for the production website.
+The Railway push jobs — `push-railway` (15-minute cloud freshness) and `daily-update` (the 04:30 nightly push + remote Atlas publish) — were removed with the public site. Nothing pushes to Railway anymore; local classification and embedding jobs run against the local Postgres only.

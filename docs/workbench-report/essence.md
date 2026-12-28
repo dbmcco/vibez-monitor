@@ -17,8 +17,8 @@ Every morning at 05:10 ET a report card of the vibez communities' last day lands
 ## Blocks
 - have desk publish: the installed command at ~/bin/desk keeps a text document in Folio (tenant reports) and lists it on the Workbench Reports card.
 - have local vibez Postgres: localhost:5432/vibez_monitor, the live local data, updating continuously by the sync daemon.
-- make backend/vibez/model_router.py: resolve registry_route manifest entries so the python local legs stop crashing (next: synthesis, wisdom and classifier, which all load the same manifest)
-- make scripts/workbench_daily_report.py: one read of the local Postgres, rendered as a desk report, published with desk publish (next: any local pipeline that owes him a daily desk card)
+- have backend/vibez model router: resolves registry_route manifest entries (commit 242aa31; synthesis, wisdom and classifier load the same manifest through it)
+- have scripts/workbench_daily_report.py: one read of the local Postgres, rendered as a desk report, published with desk publish (commit 9c720f5; the next local pipeline that owes him a daily desk card starts here)
 
 ## Decides
 - code content: fixed windows, counted rankings; no model, no free text.

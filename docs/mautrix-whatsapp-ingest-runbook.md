@@ -154,4 +154,4 @@ After validation:
 1. Stop Beeper Desktop dependency for ingestion.
 2. Keep `MATRIX_SYNC_ENABLED=true`.
 3. Keep `MATRIX_SOURCE_NAME=mautrix` stable forever, because it is part of message IDs and cursor keys.
-4. Continue pushing local data to Railway with the existing `scripts/local_sync_to_railway.sh` flow unless `vibez-matrix-sync` is moved to Railway.
+4. The Railway site was retired 28 December 2026 and the sync scripts with it; local ingest is the only path — `vibez-matrix-sync` writes to the local Postgres like the other sources.
