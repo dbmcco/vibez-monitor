@@ -1,5 +1,9 @@
 # vibez-monitor
 
+## North Star
+
+Every morning, one short executive view of the high-velocity communities that matter - what changed, why it matters, and the one or two moves worth making - read from his own Beeper history, so attention goes where it compounds instead of into scrolling. And the monitor is honest about itself: when the watcher is silent or crashing, the dashboard says so before a quiet day is mistaken for a quiet community.
+
 AGI community briefing app for high-volume group chats.
 
 It ingests Beeper Desktop messages, classifies relevance + contribution opportunities, generates a daily briefing, and serves an interactive dashboard with chat, briefing, contribution, and stats workflows.
