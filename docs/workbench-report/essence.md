@@ -11,6 +11,7 @@ Every morning at 05:10 ET a report card of the vibez communities' last day lands
 
 ## Maths
 - velocity: messages per community over fixed windows (24h and 7d), ranked by count; the ranking is arithmetic, not judgment.
+- overnight: per-room summary of only the rooms active in the last night, 21:00 to 05:00 ET - message count, voices, first and last message time, top three voices; each figure a count, nothing inferred (his word, 31 Dec: some stats are fine, but some summary by room would be better, of just active rooms over night).
 - chain: local Postgres -> one read script -> desk-shaped markdown -> desk publish -> Folio (tenant reports) -> the Workbench Reports card; every link exists except the read-and-render script.
 - failure honesty: no fresh data that day means no card that day; the failure logs where the healthcheck looks, never an empty or stale card.
 

@@ -16,7 +16,8 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import psycopg
@@ -24,6 +25,10 @@ import psycopg
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DESK_BIN = os.environ.get("DESK_BIN", str(Path.home() / "bin" / "desk"))
 FROM_AGENT = os.environ.get("DESK_AGENT", "avery")
+
+ET = ZoneInfo("America/New_York")
+NIGHT_START_HOUR = 21
+NIGHT_END_HOUR = 5
 
 DAY_QUERIES = {
     "messages_24h": (
@@ -51,27 +56,59 @@ DAY_QUERIES = {
 }
 
 
-def read_day(dsn: str) -> dict:
+def night_window(when: datetime) -> tuple[datetime, datetime]:
+    """The last night that ended at 05:00 ET: 21:00 ET the evening before to 05:00 ET."""
+    end = when.replace(hour=NIGHT_END_HOUR, minute=0, second=0, microsecond=0)
+    if when < end:
+        end = end - timedelta(days=1)
+    return end - timedelta(hours=24 - NIGHT_START_HOUR + NIGHT_END_HOUR), end
+
+
+def overnight_rooms(conn, start: datetime, end: datetime) -> list[dict]:
+    rows = conn.execute(
+        "SELECT room_name, count(*), count(DISTINCT sender_name), "
+        "min(created_at), max(created_at) FROM messages "
+        "WHERE created_at >= %s AND created_at < %s "
+        "GROUP BY room_name ORDER BY count(*) DESC, room_name",
+        (start, end),
+    ).fetchall()
+    voice_rows = conn.execute(
+        "SELECT room_name, sender_name, count(*) FROM messages "
+        "WHERE created_at >= %s AND created_at < %s "
+        "GROUP BY room_name, sender_name ORDER BY room_name, count(*) DESC, sender_name",
+        (start, end),
+    ).fetchall()
+    top: dict[str, list[tuple[str, int]]] = {}
+    for room, sender, count in voice_rows:
+        top.setdefault(str(room), []).append((str(sender), int(count)))
+    out: list[dict] = []
+    for name, count, voices, first, last in rows:
+        out.append(
+            {
+                "room": str(name),
+                "messages": int(count),
+                "voices": int(voices),
+                "first": first.astimezone(ET).strftime("%H:%M"),
+                "last": last.astimezone(ET).strftime("%H:%M"),
+                "top_voices": top.get(str(name), [])[:3],
+            }
+        )
+    return out
+
+
+def read_day(dsn: str, when: datetime) -> dict:
     from dotenv import load_dotenv
 
     load_dotenv()
 
     figures: dict[str, int] = {}
-    rooms: list[tuple[str, int]] = []
     senders: list[tuple[str, int]] = []
 
     with psycopg.connect(dsn) as conn:
         for key, query in DAY_QUERIES.items():
             row = conn.execute(query).fetchone()
             figures[key] = int(row[0]) if row else 0
-        rooms = [
-            (str(name), int(count))
-            for name, count in conn.execute(
-                "SELECT room_name, count(*) FROM messages "
-                "WHERE created_at > now() - interval '24 hours' "
-                "GROUP BY room_name ORDER BY count(*) DESC, room_name LIMIT 8"
-            ).fetchall()
-        ]
+        overnight = overnight_rooms(conn, *night_window(when))
         senders = [
             (str(name), int(count))
             for name, count in conn.execute(
@@ -80,7 +117,7 @@ def read_day(dsn: str) -> dict:
                 "GROUP BY sender_name ORDER BY count(*) DESC, sender_name LIMIT 8"
             ).fetchall()
         ]
-    return {"figures": figures, "rooms": rooms, "senders": senders}
+    return {"figures": figures, "overnight": overnight, "senders": senders}
 
 
 def _fmt(count: int) -> str:
@@ -107,9 +144,19 @@ def render(day: dict, when: datetime) -> str:
         f"- **{_fmt(figures['links_24h'])}** links shared",
         f"- **{_fmt(figures['messages_7d'])}** messages in the last 7 days",
         "",
-        "## Fastest rooms - 24 hours",
+        "## Overnight by room — 21:00 to 05:00 ET",
     ]
-    lines.extend(f"- {name} — {count}" for name, count in day["rooms"])
+    if not day["overnight"]:
+        lines.append("No room was active overnight.")
+    for room in day["overnight"]:
+        voices = ", ".join(f"{name} ({count})" for name, count in room["top_voices"])
+        messages = f"{room['messages']} message" + ("" if room["messages"] == 1 else "s")
+        heard = f"{room['voices']} voice" + ("" if room["voices"] == 1 else "s")
+        span = room["first"] if room["first"] == room["last"] else f"{room['first']}–{room['last']}"
+        line = f"- **{room['room']}** — {messages}, {heard}, {span} ET"
+        if voices:
+            line += f" — {voices}"
+        lines.append(line)
     lines.append("")
     lines.append("## Most-active voices - 24 hours")
     lines.extend(f"- {name} — {count}" for name, count in day["senders"])
@@ -126,7 +173,7 @@ def main() -> int:
     )
 
     try:
-        day = read_day(dsn)
+        day = read_day(dsn, when)
     except Exception as error:  # noqa: BLE001 - a failed read must never publish
         print(f"report read failed: {error}", file=sys.stderr)
         return 1
